@@ -1,0 +1,96 @@
+"""Test cards: where they live, how an action names one, and which ones the user approved.
+
+An approval is tied to the card's exact text (sha256), so editing a card after approval
+sends it back through the judge.
+"""
+import hashlib, json, os, re, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# Fixed path, not next to this file: the plugin folder changes with every update, and approvals are keyed by card path.
+sys.path.insert(0, HERE)
+from config import FALLBACK_CARDS as FALLBACK_DIR, STATE  # noqa: E402
+TEMPLATE = os.path.join(HERE, "CARD_TEMPLATE.md")
+APPROVALS = os.path.join(STATE, "approvals.json")
+SECTIONS = ["Goal", "Real-world fit", "Environment limits", "Compromises", "How representative",
+            "Possible fixes", "Recommendation", "Evidence files"]
+
+BASH_REF = re.compile(r"(?:^|[\s;&|(])TESTCARD=(\"[^\"]+\"|'[^']+'|\S+)")
+AGENT_REF = re.compile(r"^\s*(?://|#)?\s*Test card:\s*`?([^`\n]+?)`?\s*$", re.M | re.I)
+
+
+def card_ref(tool, tool_input, cwd):
+    if tool == "Bash":
+        m = BASH_REF.search(tool_input.get("command", ""))
+    else:  # subagent prompt or workflow script
+        from spot import action_body
+        m = AGENT_REF.search(action_body(tool_input))
+    if not m:
+        return None
+    p = os.path.expanduser(m.group(1).strip("'\""))
+    return os.path.normpath(os.path.join(cwd, p))
+
+
+def _git_root(path):
+    d = os.path.abspath(path)
+    while d != "/":
+        if os.path.exists(os.path.join(d, ".git")):
+            return d
+        d = os.path.dirname(d)
+    return None
+
+
+def card_dir(cwd):
+    root = _git_root(cwd)
+    return os.path.join(root, "tests", "cards") if root else FALLBACK_DIR
+
+
+def valid_location(path):
+    parent = os.path.dirname(os.path.abspath(path))
+    if not path.lower().endswith(".md"):
+        return False
+    return parent == FALLBACK_DIR or (os.path.basename(parent) == "cards"
+                                      and os.path.basename(os.path.dirname(parent)) == "tests")
+
+
+def same_project(path, cwd):
+    """An approved card covers actions in its own project only (fallback-folder cards: anywhere)."""
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent == FALLBACK_DIR:
+        return True
+    project = os.path.dirname(os.path.dirname(parent))
+    here = os.path.abspath(cwd)
+    return here == project or here.startswith(project.rstrip("/") + "/")
+
+
+def card_hash(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _load():
+    try:
+        with open(APPROVALS) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def is_approved(path, text):
+    rec = _load().get(os.path.abspath(path))
+    return bool(rec) and rec.get("sha256") == card_hash(text)
+
+
+def record_approval(path, text, session):
+    data = _load()
+    data[os.path.abspath(path)] = {"sha256": card_hash(text), "session": session,
+                                   "t": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    os.makedirs(os.path.dirname(APPROVALS), exist_ok=True)
+    tmp = APPROVALS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, APPROVALS)
+
+
+def missing_sections(text):
+    found = {h.strip().lower() for h in re.findall(r"^##\s+(.+?)\s*$", text, re.M)}
+    return [s for s in SECTIONS if s.lower() not in found]

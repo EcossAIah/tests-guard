@@ -1,0 +1,17 @@
+{
+  "name": "tests-guard",
+  "owner": {
+    "name": "EcossAIah",
+    "url": "https://github.com/EcossAIah"
+  },
+  "metadata": {
+    "description": "Tests guard for Claude Code and Codex"
+  },
+  "plugins": [
+    {
+      "name": "tests-guard",
+      "source": "./",
+      "description": "Stops AI agents from running tests, benchmarks and tool trials that don't measure what you actually asked for"
+    }
+  ]
+}

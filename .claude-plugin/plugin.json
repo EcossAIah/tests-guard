@@ -1,0 +1,28 @@
+{
+  "name": "tests-guard",
+  "version": "0.1.0",
+  "description": "Stops AI agents from running tests, benchmarks and tool trials that don't measure what you actually asked for",
+  "author": {
+    "name": "EcossAIah",
+    "url": "https://github.com/EcossAIah"
+  },
+  "homepage": "https://github.com/EcossAIah/tests-guard",
+  "repository": "https://github.com/EcossAIah/tests-guard",
+  "license": "Apache-2.0",
+  "keywords": ["hooks", "testing", "benchmarks", "agents", "codex"],
+  "userConfig": {
+    "openrouter_api_key": {
+      "type": "string",
+      "title": "OpenRouter API key",
+      "description": "Used to check tests with the decision model. Without a key, nothing is checked. Create one at https://openrouter.ai/keys. Codex can't read this setting: put OPENROUTER_API_KEY=... in ~/.config/tests-guard/.env instead.",
+      "sensitive": true,
+      "required": false
+    },
+    "decision_model": {
+      "type": "string",
+      "title": "Decision model",
+      "description": "Any decision model on OpenRouter. Leave empty for the default, perplexity/pplx-decider-v1.2.",
+      "default": ""
+    }
+  }
+}

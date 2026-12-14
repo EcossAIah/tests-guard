@@ -1,0 +1,10 @@
+.env
+*.env
+__pycache__/
+*.pyc
+*.bak*
+.DS_Store
+.claude/worktrees/
+
+# Test cards for this repo's own tests stay local
+tests/cards/*.md

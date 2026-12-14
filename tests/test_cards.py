@@ -1,0 +1,72 @@
+import os, sys, tempfile, unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "guards"))
+import cards  # noqa: E402
+
+FULL = "\n".join(f"## {h}\ntext" for h in cards.SECTIONS)
+
+
+class CardsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state = os.path.join(self.tmp.name, "approvals.json")
+        patcher = mock.patch.object(cards, "APPROVALS", self.state)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_ref_from_bash_token(self):
+        r = cards.card_ref("Bash", {"command": "TESTCARD=tests/cards/a.md python3 bench.py"}, "/proj")
+        self.assertEqual(r, "/proj/tests/cards/a.md")
+
+    def test_ref_from_agent_prompt(self):
+        r = cards.card_ref("Agent", {"prompt": "Do the run.\nTest card: /proj/tests/cards/b.md\nGo."}, "/x")
+        self.assertEqual(r, "/proj/tests/cards/b.md")
+
+    def test_ref_from_workflow_script(self):
+        r = cards.card_ref("Workflow", {"script": "// Test card: /proj/tests/cards/w.md\nexport const meta = {}"}, "/x")
+        self.assertEqual(r, "/proj/tests/cards/w.md")
+
+    def test_no_ref_returns_none(self):
+        self.assertIsNone(cards.card_ref("Bash", {"command": "python3 bench.py"}, "/proj"))
+
+    def test_card_dir_git_and_fallback(self):
+        repo = os.path.join(self.tmp.name, "repo")
+        os.makedirs(os.path.join(repo, ".git"))
+        os.makedirs(os.path.join(repo, "sub"))
+        self.assertEqual(cards.card_dir(os.path.join(repo, "sub")), os.path.join(repo, "tests", "cards"))
+        self.assertEqual(cards.card_dir("/"), cards.FALLBACK_DIR)
+
+    def test_invalid_location_rejected(self):
+        self.assertTrue(cards.valid_location("/p/tests/cards/x.md"))
+        self.assertTrue(cards.valid_location(os.path.join(cards.FALLBACK_DIR, "x.md")))
+        self.assertFalse(cards.valid_location("/p/notes/x.md"))
+        self.assertFalse(cards.valid_location("/p/tests/cards/x.txt"))
+
+    def test_approval_roundtrip(self):
+        self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL))
+        cards.record_approval("/p/tests/cards/a.md", FULL, "sess1")
+        self.assertTrue(cards.is_approved("/p/tests/cards/a.md", FULL))
+
+    def test_edit_after_approval_not_approved(self):
+        cards.record_approval("/p/tests/cards/a.md", FULL, "sess1")
+        self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL + "\nchanged"))
+
+    def test_corrupt_approvals_file_is_empty(self):
+        with open(self.state, "w") as f:
+            f.write("[1, 2]")
+        self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL))
+
+    def test_same_project(self):
+        self.assertTrue(cards.same_project("/p/tests/cards/a.md", "/p/src"))
+        self.assertFalse(cards.same_project("/p/tests/cards/a.md", "/other"))
+        self.assertTrue(cards.same_project(os.path.join(cards.FALLBACK_DIR, "a.md"), "/"))
+
+    def test_missing_sections(self):
+        self.assertEqual(cards.missing_sections(FULL), [])
+        self.assertEqual(cards.missing_sections("## Goal\nx"), cards.SECTIONS[1:])
+
+
+if __name__ == "__main__":
+    unittest.main()
