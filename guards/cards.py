@@ -52,14 +52,41 @@ def valid_location(path):
                                       and os.path.basename(os.path.dirname(parent)) == "tests")
 
 
+def _repo_id(path):
+    """The repo's shared .git folder, the same for every worktree of one repo (None outside a repo)."""
+    root = _git_root(path)
+    if not root:
+        return None
+    g = os.path.join(root, ".git")
+    if os.path.isdir(g):
+        return os.path.realpath(g)
+    try:  # a worktree: .git is a file "gitdir: <main .git>/worktrees/<name>"
+        with open(g) as f:
+            line = f.read().strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    gitdir = os.path.join(root, line[len("gitdir:"):].strip())
+    try:
+        with open(os.path.join(gitdir, "commondir")) as f:
+            return os.path.realpath(os.path.join(gitdir, f.read().strip()))
+    except OSError:
+        return os.path.realpath(gitdir)
+
+
 def same_project(path, cwd):
-    """An approved card covers actions in its own project only (fallback-folder cards: anywhere)."""
+    """An approved card covers actions in its own project only (fallback-folder cards: anywhere).
+    All worktrees of one repo are one project."""
     parent = os.path.dirname(os.path.abspath(path))
     if parent == FALLBACK_DIR:
         return True
     project = os.path.dirname(os.path.dirname(parent))
     here = os.path.abspath(cwd)
-    return here == project or here.startswith(project.rstrip("/") + "/")
+    if here == project or here.startswith(project.rstrip("/") + "/"):
+        return True
+    repo = _repo_id(project)
+    return repo is not None and repo == _repo_id(here)
 
 
 def card_hash(text):
@@ -78,6 +105,12 @@ def _load():
 def is_approved(path, text):
     rec = _load().get(os.path.abspath(path))
     return bool(rec) and rec.get("sha256") == card_hash(text)
+
+
+def edited_since_approval(path, text):
+    """The user approved an earlier version of this card, and it has changed since."""
+    rec = _load().get(os.path.abspath(path))
+    return bool(rec) and rec.get("sha256") != card_hash(text)
 
 
 def record_approval(path, text, session):

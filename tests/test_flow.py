@@ -64,6 +64,20 @@ class FlowTest(unittest.TestCase):
     def test_not_a_test_allows(self):
         self.assertIsNone(self.run_flow("python3 notes.py", is_test=(False, 0.1))[0])
 
+    def test_named_card_is_checked_even_if_screens_say_not_a_test(self):
+        # a real miss: a corpus build started over ssh, named with TESTCARD=, scored 0.09 on is_test and ran unreviewed
+        out, jc = self.run_flow(f"TESTCARD={self.card} gcloud compute ssh vm --command='nohup sh build.sh &'",
+                                spot=NOFLAG, is_test=(False, 0.09))
+        self.assertIn("deny", out["hookSpecificOutput"]["permissionDecision"])
+        jc.assert_called_once()
+
+    def test_named_card_skips_the_paid_test_screen(self):
+        with mock.patch("tests_guard.is_test") as it, mock.patch("tests_guard.spot") as sp, \
+             mock.patch("tests_guard.judge_card", return_value=verdict()):
+            tests_guard.decide(self.data(f"TESTCARD={self.card} python3 bench.py"))
+        it.assert_not_called()
+        sp.assert_not_called()
+
     def test_no_card_denies_with_template_path(self):
         r = self.reason(self.run_flow("python3 bench.py")[0])
         self.assertIn(cards.TEMPLATE, r)
@@ -367,6 +381,23 @@ class FlowTest(unittest.TestCase):
         out, jc = self.run_flow(f"TESTCARD={self.card} python3 other_bench.py", is_step=False)
         self.assertIn("not part of the approved test", self.reason(out))
         jc.assert_not_called()
+
+    def test_edited_approved_card_says_why_it_is_blocked(self):
+        # the lab wrote run notes into approved cards; the next step was blocked with no hint why
+        cards.record_approval(self.card, FULL, "s")
+        with open(self.card, "a") as f:
+            f.write("\nrun notes: session abc")
+        r = self.reason(self.run_flow(f"TESTCARD={self.card} python3 bench.py")[0])
+        self.assertIn("edited after the user approved it", r)
+
+    def test_unedited_card_has_no_edit_warning(self):
+        r = self.reason(self.run_flow(f"TESTCARD={self.card} python3 bench.py")[0])
+        self.assertNotIn("edited after", r)
+
+    def test_how_to_card_says_every_step_and_no_edits(self):
+        t = tests_guard.how_to_card(self.tmp.name)
+        self.assertIn("every action of the test", t)
+        self.assertIn("cancels the approval", t)
 
 
 if __name__ == "__main__":

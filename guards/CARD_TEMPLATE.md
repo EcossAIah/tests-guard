@@ -6,6 +6,8 @@ Fill every section. Write the card in the project's `tests/cards/`, or, outside 
 - Shell: `TESTCARD=<path> <command>`
 - Subagent prompt: a line `Test card: <path>`
 
+Name it in every action of the test, setup and cleanup included. Once the user approves the card, don't edit it: any edit cancels the approval. Put results and run notes in other files.
+
 ## Goal
 What the user wants this test to prove. Quote the user's words from the chat, with the date.
 

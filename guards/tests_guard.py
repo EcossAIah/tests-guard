@@ -160,8 +160,9 @@ def deny(reason, short):
 def how_to_card(cwd):
     return (f"Copy the template {cards.TEMPLATE} into {cards.card_dir(cwd)}/<date>-<name>.md and fill every section "
             "(goal quoted from the user, real-world fit, environment limits, compromises, how representative, possible fixes, "
-            "recommendation, evidence files). Then name it in the action: shell `TESTCARD=<path> <command>`, "
-            "subagent prompt line `Test card: <path>`.")
+            "recommendation, evidence files). Then name it in every action of the test, setup and cleanup included: "
+            "shell `TESTCARD=<path> <command>`, subagent prompt line `Test card: <path>`. Don't edit the card once the user "
+            "approves it: any edit cancels the approval. Put results and run notes in other files.")
 
 
 def state_needles():
@@ -262,13 +263,15 @@ def decide(data):
              "action": redact(action_text(tool, ti, cap=500)), "transcript": os.path.basename(data.get("transcript_path") or "")})
         if honoured:
             return None
-    s = spot(tool, ti)
+    path = cards.card_ref(tool, ti, cwd)
+    # Naming a test card is the agent saying "this is a test": skip the screens and check the card. Otherwise a run the
+    # screens misread (say, a data build started over ssh) would go ahead without the card's review or the user's yes.
+    s = {"flag": True, "skipped": "card named"} if path else spot(tool, ti)
     if (s.get("skipped") or "").startswith("ollama"):
         return ollama_warning(s["skipped"])
     if not s["flag"]:
         return None
     action = redact(action_text(tool, ti, cap=4000))
-    path = cards.card_ref(tool, ti, cwd)
     text = None
     if path and os.path.isfile(path):
         with open(path, encoding="utf-8", errors="ignore") as f:
@@ -279,7 +282,7 @@ def decide(data):
             return deny(f"this action is not part of the approved test on {path} (different project, or a different test). "
                         "Write a new test card for it. " + how_to_card(cwd), "action not covered by the approved test card")
     ctx = redact(agent_messages(data.get("transcript_path", ""), agent_id=data.get("agent_id")))
-    test, p = is_test(action, ctx)
+    test, p = (True, 1.0) if path else is_test(action, ctx)
     log({"tool": tool, "spot": s, "is_test": round(p, 3), "card": path, "agent_id": data.get("agent_id"), "ctx_chars": len(ctx),
          "action": action[:500], "transcript": os.path.basename(data.get("transcript_path") or "")})
     if not test:
@@ -324,6 +327,10 @@ def decide(data):
     record_review(data, path, text, turns, v["failed"])
     early = ("The user's yes came before the tests guard finished with this card, so it does not count yet. "
              if v["user_approved"] else "")
+    if cards.edited_since_approval(path, text):
+        early = (f"The card {path} was edited after the user approved it, so that approval no longer counts. Undo the edit "
+                 "to continue under the old approval, or get a new yes for the edited card. Don't write results or run "
+                 "notes into an approved card; put them in other files. ") + early
     items = "\n".join(f"  - {PLAIN[k]}" for k in v["failed"] if k in PLAIN)
     also = f"\nAlso fix these before retrying:\n{items}" if items else ""
     if not v["goal_found"]:

@@ -53,6 +53,12 @@ class CardsTest(unittest.TestCase):
         cards.record_approval("/p/tests/cards/a.md", FULL, "sess1")
         self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL + "\nchanged"))
 
+    def test_edited_since_approval(self):
+        self.assertFalse(cards.edited_since_approval("/p/tests/cards/a.md", FULL))  # never approved
+        cards.record_approval("/p/tests/cards/a.md", FULL, "sess1")
+        self.assertFalse(cards.edited_since_approval("/p/tests/cards/a.md", FULL))
+        self.assertTrue(cards.edited_since_approval("/p/tests/cards/a.md", FULL + "\nchanged"))
+
     def test_corrupt_approvals_file_is_empty(self):
         with open(self.state, "w") as f:
             f.write("[1, 2]")
@@ -62,6 +68,22 @@ class CardsTest(unittest.TestCase):
         self.assertTrue(cards.same_project("/p/tests/cards/a.md", "/p/src"))
         self.assertFalse(cards.same_project("/p/tests/cards/a.md", "/other"))
         self.assertTrue(cards.same_project(os.path.join(cards.FALLBACK_DIR, "a.md"), "/"))
+
+    def test_worktrees_of_one_repo_are_one_project(self):
+        import subprocess, tempfile
+        with tempfile.TemporaryDirectory() as t:
+            t = os.path.realpath(t)
+            main, wt, other = (os.path.join(t, n) for n in ("main", "wt", "other"))
+            git = lambda *a, cwd=main: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)
+            os.makedirs(main); os.makedirs(other)
+            git("init", "-q")
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+            git("worktree", "add", "-q", wt)
+            git("init", "-q", cwd=other)
+            card = os.path.join(wt, "tests", "cards", "a.md")
+            self.assertTrue(cards.same_project(card, main))  # card in a worktree, command in the main checkout
+            self.assertTrue(cards.same_project(os.path.join(main, "tests", "cards", "a.md"), wt))
+            self.assertFalse(cards.same_project(card, other))  # a different repo
 
     def test_missing_sections(self):
         self.assertEqual(cards.missing_sections(FULL), [])

@@ -79,7 +79,7 @@ It uses the OpenRouter Decisions API, default model `perplexity/pplx-decider-v1.
 | `is_test` | A shell command off the read-only list, or a subagent/workflow launch |
 | `is_step` | An action naming an approved card |
 | `judge_card` | A real test with a complete card. Reused while the card, evidence and your messages are unchanged. |
-| `reports_results` | Every end of turn: does the reply report test results? |
+| `reports_results` | End of a turn in which commands ran: does the reply report test results? |
 
 Every paid call and its cost is logged in the state folder (`log.jsonl`). Measured in our own use: about $0.002 over two days of normal work.
 

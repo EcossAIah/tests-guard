@@ -2,6 +2,20 @@
 
 Newest first.
 
+## 0.1.3 (2026-12-15)
+
+- When an approved card was edited, the block now says so: undo the edit, or get a new yes. Before, agents that wrote run notes into the card lost the approval with no hint why, and some reached for `NOT_A_TEST` instead.
+- The card template and the guard's how-to now say: name the card in every step of the test (setup and cleanup too), and don't edit a card once it's approved.
+- All worktrees of one repo count as one project: a card approved in one worktree covers its steps run from another.
+
+## 0.1.2 (2026-12-14)
+
+- Fix: an action that names a test card (`TESTCARD=` or `Test card:`) is always checked against that card. Before, the "is this a test?" screen ran first, and a run it misread (a data build started over ssh, scored 0.09) went ahead without the card's review or the user's yes. Also skips that paid screen when a card is named.
+
+## 0.1.1 (2026-12-14)
+
+- End-of-turn check skips its paid call when no commands ran that turn (nothing fresh to report). An unreadable chat file is still checked.
+
 ## 0.1.0 (2026-12-14): first release as a plugin
 
 - Installs as a plugin in Claude Code and Codex, from one repo.

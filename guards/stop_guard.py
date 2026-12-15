@@ -83,7 +83,10 @@ def decide(data):
     message = (data.get("last_assistant_message") or "").strip()
     if not message or guard_off(main_transcript(data)):
         return None
-    cmds = commands_this_turn(data.get("transcript_path") or "")
+    tp = data.get("transcript_path") or ""
+    cmds = commands_this_turn(tp)
+    if not cmds and os.path.isfile(tp):  # nothing ran this turn, so no fresh results to check: skip the paid call
+        return None  # (an unreadable transcript still gets checked)
     hit, p = reports_results(message, cmds)
     ok = hit and covered(data, message)
     log({"event": "stop", "reports": hit, "p": round(p, 3), "covered": ok, "would_block": hit and not ok,

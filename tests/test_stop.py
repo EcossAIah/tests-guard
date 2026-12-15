@@ -43,6 +43,13 @@ class StopTest(unittest.TestCase):
         with mock.patch("stop_guard.reports_results", return_value=reports) as rr:
             return stop_guard.decide(d), rr
 
+    def test_no_commands_this_turn_skips_the_paid_call(self):
+        with open(self.transcript, "a") as f:
+            f.write(line(type="user", message={"role": "user", "content": "thanks, what did that mean?"}))
+        out, rr = self.decide(self.data())
+        self.assertIsNone(out)
+        rr.assert_not_called()
+
     def test_watch_only_logs_but_never_blocks(self):
         with mock.patch.object(stop_guard, "WATCH_ONLY", True):
             out, _ = self.decide(self.data())

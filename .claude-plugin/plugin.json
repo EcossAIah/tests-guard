@@ -1,6 +1,6 @@
 {
   "name": "tests-guard",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "description": "Stops AI agents from running tests, benchmarks and tool trials that don't measure what you actually asked for",
   "author": {
     "name": "EcossAIah",
