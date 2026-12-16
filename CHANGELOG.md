@@ -2,6 +2,13 @@
 
 Newest first.
 
+## 0.2.0 (2026-12-16)
+
+- Approvals last one session (and its subagents). Before, an approved card stayed approved forever: any later session could re-run it, any number of times, even after the setup changed. A card approved in an earlier session needs only a new yes, with no revise loop.
+- A batch yes covers only the cards the guard reviewed before it. Before, "yes, run the lab tests" also covered cards written afterwards, with no limit.
+- Accepted limits: `tests/accepted-limits.md` lists gaps the user accepts for all of a project's tests, each with the tests it covers, plus an expiry date. The user approves it once; until it expires or changes, the judge doesn't fail a card for those gaps when the test is in scope and its goal doesn't need the real setting. It never approves a test.
+- Old approvals (from before this version) no longer count; those cards need one new yes.
+
 ## 0.1.4 (2026-12-16)
 
 - The repo moved to github.com/Pranalex/tests-guard. Install with `claude plugin marketplace add Pranalex/tests-guard`; the old address redirects.

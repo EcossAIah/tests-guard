@@ -22,6 +22,7 @@ from spot import spot, action_text, action_body  # noqa: E402
 from evidence import collect, redact  # noqa: E402
 from tgjudge import is_test, is_step, judge_card, CARD_MAX  # noqa: E402
 import cards  # noqa: E402
+import limits  # noqa: E402
 from context import agent_messages, user_turns_hash  # noqa: E402
 import tgjudge  # noqa: E402
 from switch import guard_off  # noqa: E402
@@ -231,17 +232,18 @@ def save_verdict(key, v):
         pass
 
 
-def judge(data, tool, ti, cwd, text, turns):
-    """The judge's verdict. Same card, same evidence and no new user message -> same inputs that matter,
-    so the remembered verdict is reused instead of paying for the call again."""
+def judge(data, tool, ti, cwd, text, turns, accepted=None, proposed=None):
+    """The judge's verdict. Same card, same evidence, same accepted limits and no new user message -> same inputs that
+    matter, so the remembered verdict is reused instead of paying for the call again."""
     evidence = collect(tool, ti, cwd, text)
-    questions = json.dumps(tgjudge.CRITERIA, sort_keys=True)  # a removed or reworded question must not reuse old answers
-    key = cards.card_hash("\0".join([text, evidence, turns, questions]))
+    # a removed or reworded question must not reuse old answers
+    questions = json.dumps([tgjudge.CRITERIA, tgjudge.LIMITS_NOTE, tgjudge.LIMITS_APPROVED_Q], sort_keys=True)
+    key = cards.card_hash("\0".join([text, evidence, turns, questions, "a:" + (accepted or ""), "p:" + (proposed or "")]))
     v = cached_verdict(key)
     if v is not None:
         log({"card": cards.card_hash(text)[:12], "verdict": v, "cached": True})
         return v
-    v = judge_card(conversation(main_transcript(data)), text, evidence)
+    v = judge_card(conversation(main_transcript(data)), text, evidence, accepted_limits=accepted, proposed_limits=proposed)
     save_verdict(key, v)
     return v
 
@@ -249,6 +251,7 @@ def judge(data, tool, ti, cwd, text, turns):
 def decide(data):
     tool, ti = data.get("tool_name", ""), data.get("tool_input") or {}
     cwd = data.get("cwd") or os.getcwd()
+    sid = data.get("session_id", "")
     if touches_state(tool, ti):
         return deny(f"actions may not read or change the tests guard's approval records ({STATE}). Only the user approves "
                     "tests, in the chat.", "blocked an action on the tests guard's approval records")
@@ -276,7 +279,7 @@ def decide(data):
     if path and os.path.isfile(path):
         with open(path, encoding="utf-8", errors="ignore") as f:
             text = f.read()
-        if cards.is_approved(path, text):
+        if cards.is_approved(path, text, sid):
             if cards.same_project(path, cwd) and is_step(action, text):
                 return None
             return deny(f"this action is not part of the approved test on {path} (different project, or a different test). "
@@ -307,30 +310,52 @@ def decide(data):
         return deny(f"the test card {path} is missing sections: {', '.join(missing)}. See {cards.TEMPLATE}.",
                     "test card incomplete")
     turns = user_turns_hash(main_transcript(data))
-    v = judge(data, tool, ti, cwd, text, turns)
-    log({"card": path, "verdict": v})
-    if v.get("blanket_approved"):  # a blanket yes for a workflow, batch or subagents: run uninterrupted
-        log({"card": path, "blanket_yes": True})
-        cards.record_approval(path, text, data.get("session_id", ""))
-        return None
+    lim_file, lim_text, lim_status = limits.load(path)
+    v = judge(data, tool, ti, cwd, text, turns, accepted=lim_text if lim_status == "approved" else None,
+              proposed=lim_text if lim_status == "unapproved" else None)
+    log({"card": path, "verdict": v, "limits": lim_status})
+    if lim_status == "unapproved" and v.get("limits_approved"):  # standing limits: kept across sessions until they expire
+        limits.record(lim_file, lim_text)
+        log({"limits_approved": lim_file})
+        lim_status = "approved"
     review = _load_reviews().get(_review_key(data, path)) or {}
     h = cards.card_hash(text)
-    revised = bool(review.get("revised")) or bool(review.get("failed_hash")) and review["failed_hash"] != h
+    # A yes counts only for a card the guard reviewed (in this exact text) before the user's latest message.
+    seen_before_yes = review.get("last_hash") == h and review.get("turns") != turns
+    # Approved in an earlier session and unchanged: it was already reviewed and revised, so only the user's yes is missing.
+    before = cards.approved_before(path, text, sid)
+    revised = before or bool(review.get("revised")) or bool(review.get("failed_hash")) and review["failed_hash"] != h
+    if v.get("blanket_approved"):  # one yes for a batch: covers only the cards the user could see in it
+        if seen_before_yes:
+            log({"card": path, "blanket_yes": True})
+            cards.record_approval(path, text, sid)
+            return None
+        log({"card": path, "blanket_yes_too_early": True})
     if v["user_approved"]:
         # The user's call is final, even over quality failures, once the guard has had its say:
         # the yes must come after the guard's last review of this exact card text in this session, and a card that
         # fell short must have been revised (and that revision reviewed) first.
-        if review.get("last_hash") == h and review.get("turns") != turns and (not v["failed"] or revised):
-            cards.record_approval(path, text, data.get("session_id", ""))
+        if seen_before_yes and (not v["failed"] or revised):
+            cards.record_approval(path, text, sid)
             return None
         log({"card": path, "early_yes": True, "reviewed_before": bool(review), "revised": revised})
     record_review(data, path, text, turns, v["failed"])
     early = ("The user's yes came before the tests guard finished with this card, so it does not count yet. "
-             if v["user_approved"] else "")
-    if cards.edited_since_approval(path, text):
+             if v["user_approved"] else
+             "The user's batch yes came before the tests guard reviewed this card, so it does not cover it. Show the user "
+             "this card and ask again. " if v.get("blanket_approved") else "")
+    if before:
+        early = (f"The user approved {path} in an earlier session. Approvals last one session: ask the user again "
+                 "before running it in this one. ") + early
+    if cards.edited_since_approval(path, text, sid):
         early = (f"The card {path} was edited after the user approved it, so that approval no longer counts. Undo the edit "
                  "to continue under the old approval, or get a new yes for the edited card. Don't write results or run "
                  "notes into an approved card; put them in other files. ") + early
+    lim_note = {"unapproved": f"\nThe accepted limits file {lim_file} is not approved yet, so it was not used: show it to the "
+                              "user and ask them to approve it.",
+                "expired": f"\nThe accepted limits file {lim_file} has expired, so it was not used: ask the user to renew it.",
+                "no_expiry": f"\nThe accepted limits file {lim_file} has no `Expires: YYYY-MM-DD` line, so it was not used.",
+                }.get(lim_status, "")
     items = "\n".join(f"  - {PLAIN[k]}" for k in v["failed"] if k in PLAIN)
     also = f"\nAlso fix these before retrying:\n{items}" if items else ""
     if not v["goal_found"]:
@@ -343,7 +368,7 @@ def decide(data):
                 "Do not ask the user to approve yet: revise the card and retry, so the guard checks the improved test first.")
         return deny(f"{early}the test card {path} falls short on:\n{items}\nImprove the test using your own knowledge of the "
                     "project and the user's goal (the guard does not know how), or fix the card if it was wrong, then retry. "
-                    + then, "test blocked: " + "; ".join(PLAIN[k].split(" (")[0] for k in v["failed"] if k in PLAIN))
+                    + then + lim_note, "test blocked: " + "; ".join(PLAIN[k].split(" (")[0] for k in v["failed"] if k in PLAIN))
     return deny(f"{early}the card passed the checks. Give the user a recommendation (accept the limits and run, or reject the "
                 "test) with reasons, quoting the card, and wait for the user's decision before retrying.",
                 "test card ready; waiting for your accept/reject decision")

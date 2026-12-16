@@ -1,7 +1,7 @@
 """Test cards: where they live, how an action names one, and which ones the user approved.
 
-An approval is tied to the card's exact text (sha256), so editing a card after approval
-sends it back through the judge.
+An approval is tied to the card's exact text (sha256) and to the session the user approved it in (its subagents
+share that session id). Editing the card, or a new session, needs a new yes.
 """
 import hashlib, json, os, re, sys, time
 
@@ -102,23 +102,40 @@ def _load():
     return data if isinstance(data, dict) else {}
 
 
-def is_approved(path, text):
-    rec = _load().get(os.path.abspath(path))
-    return bool(rec) and rec.get("sha256") == card_hash(text)
+APPROVALS_KEEP = 500
 
 
-def edited_since_approval(path, text):
-    """The user approved an earlier version of this card, and it has changed since."""
-    rec = _load().get(os.path.abspath(path))
-    return bool(rec) and rec.get("sha256") != card_hash(text)
+def _key(path, session):
+    return (session or "") + "\0" + os.path.abspath(path)
+
+
+def is_approved(path, text, session):
+    rec = _load().get(_key(path, session))
+    return isinstance(rec, dict) and rec.get("sha256") == card_hash(text)
+
+
+def edited_since_approval(path, text, session):
+    """The user approved an earlier version of this card in this session, and it has changed since."""
+    rec = _load().get(_key(path, session))
+    return isinstance(rec, dict) and rec.get("sha256") != card_hash(text)
+
+
+def approved_before(path, text, session):
+    """This exact card was approved in another session (approvals don't carry over, but it was already reviewed)."""
+    p, h = os.path.abspath(path), card_hash(text)
+    return any(isinstance(r, dict) and r.get("path", k) == p and r.get("sha256") == h and r.get("session") != session
+               for k, r in _load().items())
 
 
 def record_approval(path, text, session):
     data = _load()
-    data[os.path.abspath(path)] = {"sha256": card_hash(text), "session": session,
-                                   "t": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    key = _key(path, session)
+    data.pop(key, None)
+    data[key] = {"path": os.path.abspath(path), "sha256": card_hash(text), "session": session,
+                 "t": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    data = dict(list(data.items())[-APPROVALS_KEEP:])
     os.makedirs(os.path.dirname(APPROVALS), exist_ok=True)
-    tmp = APPROVALS + ".tmp"
+    tmp = f"{APPROVALS}.{os.getpid()}.tmp"
     with open(tmp, "w") as f:
         json.dump(data, f, indent=1)
     os.replace(tmp, APPROVALS)

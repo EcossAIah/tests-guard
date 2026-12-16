@@ -2,7 +2,7 @@ import os, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "guards"))
-import cards, tests_guard  # noqa: E402
+import cards, limits, tests_guard  # noqa: E402
 
 FULL = "\n".join(f"## {h}\ntext" for h in cards.SECTIONS)
 FLAG = {"flag": True, "starts_test": 0.9, "installs_candidate": 0.1, "skipped": None}
@@ -116,7 +116,7 @@ class FlowTest(unittest.TestCase):
     def test_awaiting_user_denies(self):
         r = self.reason(self.run_flow(f"TESTCARD={self.card} python3 bench.py")[0])
         self.assertIn("recommend", r.lower())
-        self.assertFalse(cards.is_approved(self.card, FULL))
+        self.assertFalse(cards.is_approved(self.card, FULL, "s"))
 
     def say(self, words):
         """The user writes a new chat message (changes the user-turns fingerprint)."""
@@ -131,14 +131,14 @@ class FlowTest(unittest.TestCase):
         self.say("yes, run it")
         out, _ = self.run_flow(cmd, judged=verdict(approved=True))
         self.assertIsNone(out)
-        self.assertTrue(cards.is_approved(self.card, FULL))
+        self.assertTrue(cards.is_approved(self.card, FULL, "s"))
 
     def test_yes_given_before_the_guard_saw_the_card_does_not_count(self):
         # agents ask for a yes before the card has been through the guard
         out, _ = self.run_flow(f"TESTCARD={self.card} python3 bench.py", judged=verdict(approved=True))
         r = self.reason(out)
         self.assertIn("before the tests guard", r)
-        self.assertFalse(cards.is_approved(self.card, FULL))
+        self.assertFalse(cards.is_approved(self.card, FULL, "s"))
 
     def test_yes_needs_a_user_message_after_the_guards_last_review(self):
         cmd = f"TESTCARD={self.card} python3 bench.py"
@@ -146,7 +146,7 @@ class FlowTest(unittest.TestCase):
         self.reason(self.run_flow(cmd, judged=verdict(approved=True))[0])
         out, _ = self.run_flow(cmd, judged=verdict(approved=True))  # nothing new from the user
         self.reason(out)
-        self.assertFalse(cards.is_approved(self.card, FULL))
+        self.assertFalse(cards.is_approved(self.card, FULL, "s"))
 
     def test_no_card_deny_offers_not_a_test(self):
         self.assertIn("NOT_A_TEST=", self.reason(self.run_flow("python3 bench.py")[0]))
@@ -208,7 +208,7 @@ class FlowTest(unittest.TestCase):
         self.say("accept the limits, run it")
         out, _ = self.run_flow(cmd, judged=verdict(failed=["real_world_fit"], approved=True))
         self.assertIsNone(out)
-        self.assertTrue(cards.is_approved(self.card, text))
+        self.assertTrue(cards.is_approved(self.card, text, "s"))
 
     def test_yes_over_failures_without_any_revision_does_not_count(self):
         cmd = f"TESTCARD={self.card} python3 bench.py"
@@ -218,7 +218,7 @@ class FlowTest(unittest.TestCase):
         r = self.reason(self.run_flow(cmd, judged=verdict(failed=["real_world_fit"], approved=True))[0])
         self.assertIn("Improve", r)
         self.assertIn(tests_guard.PLAIN["real_world_fit"], r)
-        self.assertFalse(cards.is_approved(self.card, FULL))
+        self.assertFalse(cards.is_approved(self.card, FULL, "s"))
 
     def test_yes_for_a_revision_the_guard_never_reviewed_does_not_count(self):
         cmd, bad = f"TESTCARD={self.card} python3 bench.py", verdict(failed=["real_world_fit"])
@@ -227,14 +227,39 @@ class FlowTest(unittest.TestCase):
         text = self.revise()  # edited, then straight to the user
         self.say("yes")
         self.reason(self.run_flow(cmd, judged=verdict(failed=["real_world_fit"], approved=True))[0])
-        self.assertFalse(cards.is_approved(self.card, text))
+        self.assertFalse(cards.is_approved(self.card, text, "s"))
 
-    def test_blanket_yes_runs_without_guard_review(self):
-        # a blanket yes for a workflow's or several subagents' tests must not interrupt them
-        out, _ = self.run_flow(f"TESTCARD={self.card} python3 bench.py",
-                               judged=verdict(failed=["real_world_fit"], blanket=True))
+    def test_blanket_yes_covers_cards_reviewed_before_it(self):
+        # one yes for a batch runs the cards the guard had already reviewed, even ones that fell short
+        cmd = f"TESTCARD={self.card} python3 bench.py"
+        self.say("goal")
+        self.reason(self.run_flow(cmd, judged=verdict(failed=["real_world_fit"]))[0])  # guard reviews first
+        self.say("yes, run the whole batch")
+        out, _ = self.run_flow(cmd, judged=verdict(failed=["real_world_fit"], blanket=True))
         self.assertIsNone(out)
-        self.assertTrue(cards.is_approved(self.card, FULL))
+        self.assertTrue(cards.is_approved(self.card, FULL, "s"))
+
+    def test_blanket_yes_does_not_cover_cards_written_after_it(self):
+        # "yes, run the lab tests" must not approve tests the user never saw
+        self.say("yes, run the whole batch")
+        r = self.reason(self.run_flow(f"TESTCARD={self.card} python3 bench.py", judged=verdict(blanket=True))[0])
+        self.assertIn("batch yes came before", r)
+        self.assertFalse(cards.is_approved(self.card, FULL, "s"))
+
+    def test_approval_does_not_carry_over_to_a_new_session(self):
+        cards.record_approval(self.card, FULL, "earlier-session")
+        out, jc = self.run_flow(f"TESTCARD={self.card} python3 bench.py")
+        self.assertIn("earlier session", self.reason(out))
+        jc.assert_called_once()
+
+    def test_card_approved_earlier_needs_only_a_new_yes(self):
+        # already reviewed and revised in the earlier session: no second revise loop, just the user's yes
+        cards.record_approval(self.card, FULL, "earlier-session")
+        cmd = f"TESTCARD={self.card} python3 bench.py"
+        self.say("goal")
+        self.assertNotIn("revise the card", self.reason(self.run_flow(cmd, judged=verdict(failed=["real_world_fit"]))[0]))
+        self.say("yes, run it again")
+        self.assertIsNone(self.run_flow(cmd, judged=verdict(failed=["real_world_fit"], approved=True))[0])
 
     def test_review_from_another_session_does_not_count(self):
         cmd = f"TESTCARD={self.card} python3 bench.py"
@@ -247,7 +272,7 @@ class FlowTest(unittest.TestCase):
              mock.patch("tests_guard.is_test", return_value=(True, 0.95)), \
              mock.patch("tests_guard.judge_card", return_value=verdict(approved=True)):
             self.reason(tests_guard.decide(d))
-        self.assertFalse(cards.is_approved(self.card, FULL))
+        self.assertFalse(cards.is_approved(self.card, FULL, "s"))
 
     def test_early_yes_note_on_goal_missing_path(self):
         r = self.reason(self.run_flow(f"TESTCARD={self.card} python3 bench.py",
@@ -398,6 +423,35 @@ class FlowTest(unittest.TestCase):
         t = tests_guard.how_to_card(self.tmp.name)
         self.assertIn("every action of the test", t)
         self.assertIn("cancels the approval", t)
+
+    def limits_file(self, expires="2099-01-01"):
+        text = f"# Accepted limits\nExpires: {expires}\n\n## Haiku only\nCovers: lab runs\n"
+        f = os.path.join(self.tmp.name, "tests", limits.NAME)
+        with open(f, "w") as fh:
+            fh.write(text)
+        return f, text
+
+    def test_approved_limits_reach_the_judge(self):
+        f, text = self.limits_file()
+        limits.record(f, text)
+        _, jc = self.run_flow(f"TESTCARD={self.card} python3 bench.py")
+        self.assertEqual(jc.call_args.kwargs["accepted_limits"], text)
+        self.assertIsNone(jc.call_args.kwargs["proposed_limits"])
+
+    def test_users_yes_to_limits_is_recorded_and_kept(self):
+        f, text = self.limits_file()
+        _, jc = self.run_flow(f"TESTCARD={self.card} python3 bench.py", judged={**verdict(), "limits_approved": True})
+        self.assertEqual(jc.call_args.kwargs["proposed_limits"], text)
+        self.assertEqual(limits.status(f, text), "approved")
+        out, _ = self.run_flow(f"TESTCARD={self.card} python3 bench.py")
+        self.assertIsNotNone(out)  # limits never approve a test: the user's yes is still needed
+
+    def test_expired_limits_are_not_used_and_the_agent_is_told(self):
+        f, text = self.limits_file(expires="2020-01-01")
+        limits.record(f, text)
+        out, jc = self.run_flow(f"TESTCARD={self.card} python3 bench.py", judged=verdict(failed=["real_world_fit"]))
+        self.assertIsNone(jc.call_args.kwargs["accepted_limits"])
+        self.assertIn("has expired", self.reason(out))
 
 
 if __name__ == "__main__":

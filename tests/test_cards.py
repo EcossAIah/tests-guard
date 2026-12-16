@@ -45,24 +45,37 @@ class CardsTest(unittest.TestCase):
         self.assertFalse(cards.valid_location("/p/tests/cards/x.txt"))
 
     def test_approval_roundtrip(self):
-        self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL))
+        self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL, "sess1"))
         cards.record_approval("/p/tests/cards/a.md", FULL, "sess1")
-        self.assertTrue(cards.is_approved("/p/tests/cards/a.md", FULL))
+        self.assertTrue(cards.is_approved("/p/tests/cards/a.md", FULL, "sess1"))
 
     def test_edit_after_approval_not_approved(self):
         cards.record_approval("/p/tests/cards/a.md", FULL, "sess1")
-        self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL + "\nchanged"))
+        self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL + "\nchanged", "sess1"))
+
+    def test_approval_is_per_session(self):
+        cards.record_approval("/p/tests/cards/a.md", FULL, "sess1")
+        self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL, "sess2"))
+        self.assertTrue(cards.approved_before("/p/tests/cards/a.md", FULL, "sess2"))
+        self.assertFalse(cards.approved_before("/p/tests/cards/a.md", FULL, "sess1"))  # same session: not "before"
+        self.assertFalse(cards.approved_before("/p/tests/cards/a.md", FULL + "x", "sess2"))  # edited since
+
+    def test_old_path_only_approvals_no_longer_count(self):
+        with open(cards.APPROVALS, "w") as f:
+            f.write('{"/p/tests/cards/a.md": {"sha256": "%s", "session": "old"}}' % cards.card_hash(FULL))
+        self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL, "old"))
+        self.assertTrue(cards.approved_before("/p/tests/cards/a.md", FULL, "new"))
 
     def test_edited_since_approval(self):
-        self.assertFalse(cards.edited_since_approval("/p/tests/cards/a.md", FULL))  # never approved
+        self.assertFalse(cards.edited_since_approval("/p/tests/cards/a.md", FULL, "sess1"))  # never approved
         cards.record_approval("/p/tests/cards/a.md", FULL, "sess1")
-        self.assertFalse(cards.edited_since_approval("/p/tests/cards/a.md", FULL))
-        self.assertTrue(cards.edited_since_approval("/p/tests/cards/a.md", FULL + "\nchanged"))
+        self.assertFalse(cards.edited_since_approval("/p/tests/cards/a.md", FULL, "sess1"))
+        self.assertTrue(cards.edited_since_approval("/p/tests/cards/a.md", FULL + "\nchanged", "sess1"))
 
     def test_corrupt_approvals_file_is_empty(self):
         with open(self.state, "w") as f:
             f.write("[1, 2]")
-        self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL))
+        self.assertFalse(cards.is_approved("/p/tests/cards/a.md", FULL, "sess1"))
 
     def test_same_project(self):
         self.assertTrue(cards.same_project("/p/tests/cards/a.md", "/p/src"))

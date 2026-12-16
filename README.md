@@ -24,7 +24,7 @@ Each result looked fine in the agent's report.
 flowchart TD
     A[Agent runs a shell command or launches a subagent] --> B{Plain read-only command?}
     B -- yes --> RUN[Runs]
-    B -- no --> C{Names an approved test card?}
+    B -- no --> C{Names a test card you approved in this session?}
     C -- yes --> D{Step of that same test?}
     D -- yes --> RUN
     D -- no --> BLOCK1[Blocked: write a card for this test]
@@ -34,19 +34,23 @@ flowchart TD
     F -- no --> BLOCK2[Blocked: write a test card]
     F -- yes --> G{Decision model judges card + chat + real evidence}
     G -- falls short --> BLOCK3[Blocked: improve the test, retry]
-    G -- sound --> H{User approved this exact card in chat, after the guard reviewed it?}
+    G -- sound --> H{User approved this exact card in chat, in this session, after the guard reviewed it?}
     H -- no --> BLOCK4[Blocked: agent gives you a run/reject recommendation]
     H -- yes --> RUN
 ```
 
 1. **Test card.** Before a test runs, the agent writes `tests/cards/<date>-<name>.md` from [the template](guards/CARD_TEMPLATE.md): your goal in your words, real-world fit, environment limits, compromises, how representative it is, possible fixes, a recommendation, and evidence files. It names the card in the command: `TESTCARD=<path> <command>`.
-2. **Judge.** A decision model reads the card, the chat, and the real evidence (the command, the scripts it runs, the files the card lists). It blocks until the test matches your goal and the real setup, within the limits.
-3. **Your call.** The agent recommends run or reject, with reasons. The test runs only after you approve **that exact card**, after the guard has reviewed it. Editing the card sends it back through the judge.
+2. **Judge.** A decision model reads the card, the chat, and the real evidence (the command, the scripts it runs, the files the card lists). It blocks until the test matches your goal and the real setup, within the limits. Gaps you accepted for the whole project (see below) don't block, for tests inside their scope.
+3. **Your call.** The agent recommends run or reject, with reasons. The test runs only after you approve **that exact card**, after the guard has reviewed it. Your yes lasts for that session (and its subagents). Editing the card, or running it in a new session, needs a new yes; for a card you approved before, that's one question, with no revise loop.
 4. **End of turn.** If the agent reports test results with no card, that's logged. It can also make the agent write a card and say the results are unchecked: set `WATCH_ONLY = False` in `guards/stop_guard.py`.
 
 Ordinary unit tests and builds of your own project pass.
 
-If you give one yes for a batch of tests (a workflow, several subagents), they run without asking again.
+One yes can cover a batch of tests (a workflow, several subagents). It covers only the cards the guard reviewed before your yes, so you see the exact list. Cards written after it need their own yes.
+
+### Accepted limits
+
+Gaps you accept for all of a project's tests (say, a lab that only uses small models, or runs with hooks off) go in `tests/accepted-limits.md`, from [the template](guards/LIMITS_TEMPLATE.md). Each limit says which tests it covers, and the file has an `Expires:` date. You approve it once in chat; the guard keeps that yes in every session (and every worktree of the repo) until it expires or the file changes. The judge then doesn't block a card for a gap on the list, if the test is in that limit's scope and its goal doesn't need the real setting. Each test still needs your yes.
 
 ### Not a test?
 

@@ -34,6 +34,26 @@ class JudgeTest(unittest.TestCase):
         self.assertFalse(r["goal_found"])
         self.assertNotIn("goal_found", r["failed"])
 
+    def test_accepted_limits_go_to_the_fit_questions_only(self):
+        with mock.patch("tgjudge.post", return_value=resp()) as p:
+            r = tgjudge.judge_card("c", "k", "e", accepted_limits="## Haiku only\nCovers: lab runs")
+        body = p.call_args[0][0]
+        self.assertIn("Haiku only", body["state"]["accepted_limits"])
+        for k in ("real_world_fit", "compromises_complete"):
+            self.assertIn("Covers scope", body["questions"][k]["instructions"])
+        self.assertNotIn("Covers scope", body["questions"]["matches_goal"]["instructions"])
+        self.assertNotIn("limits_approved", body["questions"])
+        self.assertFalse(r["limits_approved"])
+
+    def test_proposed_limits_ask_for_the_users_yes_not_quality(self):
+        with mock.patch("tgjudge.post", return_value=resp(limits_approved=0.9)) as p:
+            r = tgjudge.judge_card("c", "k", "e", proposed_limits="## Haiku only")
+        body = p.call_args[0][0]
+        self.assertIn("accepted_limits_file", body["state"])
+        self.assertNotIn("accepted_limits", body["state"])  # not used until approved
+        self.assertTrue(r["limits_approved"])
+        self.assertNotIn("limits_approved", r["failed"])
+
     def test_blanket_approved_is_not_a_quality_failure(self):
         with mock.patch("tgjudge.post", return_value=resp(blanket_approved=0.8)):
             r = tgjudge.judge_card("c", "k", "e")

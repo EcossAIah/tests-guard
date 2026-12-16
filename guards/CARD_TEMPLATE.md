@@ -8,6 +8,8 @@ Fill every section. Write the card in the project's `tests/cards/`, or, outside 
 
 Name it in every action of the test, setup and cleanup included. Once the user approves the card, don't edit it: any edit cancels the approval. Put results and run notes in other files.
 
+Gaps the user accepted for all of this project's tests (for example a fixed lab setup) can go in `tests/accepted-limits.md` (template: `LIMITS_TEMPLATE.md` next to this file). The user approves that file once; until it expires, the judge doesn't fail a card for a gap on it, if the test is in that limit's scope. Still list those gaps under Compromises.
+
 ## Goal
 What the user wants this test to prove. Quote the user's words from the chat, with the date.
 
