@@ -1,6 +1,6 @@
 """The OpenRouter Decisions call and the chat reader.
 
-Adapted from decision-guard (https://github.com/EcossAIah/decision-guard). A copy, not an import, so the two guards
+Adapted from decision-guard (https://github.com/Pranalex/decision-guard). A copy, not an import, so the two guards
 can be installed and updated separately.
 """
 import json, os, re, time, urllib.error, urllib.request

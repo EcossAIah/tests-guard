@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 0.1.4 (2026-12-16)
+
+- The repo moved to github.com/Pranalex/tests-guard. Install with `claude plugin marketplace add Pranalex/tests-guard`; the old address redirects.
+
 ## 0.1.3 (2026-12-15)
 
 - When an approved card was edited, the block now says so: undo the edit, or get a new yes. Before, agents that wrote run notes into the card lost the approval with no hint why, and some reached for `NOT_A_TEST` instead.

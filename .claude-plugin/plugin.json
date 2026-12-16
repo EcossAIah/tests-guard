@@ -1,13 +1,13 @@
 {
   "name": "tests-guard",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Stops AI agents from running tests, benchmarks and tool trials that don't measure what you actually asked for",
   "author": {
-    "name": "EcossAIah",
-    "url": "https://github.com/EcossAIah"
+    "name": "Pranalex",
+    "url": "https://github.com/Pranalex"
   },
-  "homepage": "https://github.com/EcossAIah/tests-guard",
-  "repository": "https://github.com/EcossAIah/tests-guard",
+  "homepage": "https://github.com/Pranalex/tests-guard",
+  "repository": "https://github.com/Pranalex/tests-guard",
   "license": "Apache-2.0",
   "keywords": ["hooks", "testing", "benchmarks", "agents", "codex"],
   "userConfig": {

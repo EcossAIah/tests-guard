@@ -1,6 +1,6 @@
 # tests-guard
 
-[![License](https://img.shields.io/github/license/EcossAIah/tests-guard)](LICENSE)
+[![License](https://img.shields.io/github/license/Pranalex/tests-guard)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org)
 [![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](guards)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](#install)
@@ -90,7 +90,7 @@ Requirements: Python 3.9+ (standard library only), macOS or Linux, an [OpenRoute
 ### Claude Code
 
 ```bash
-claude plugin marketplace add EcossAIah/tests-guard
+claude plugin marketplace add Pranalex/tests-guard
 claude plugin install tests-guard@tests-guard
 ```
 
@@ -103,7 +103,7 @@ Then add your key inside Claude Code:
 ### Codex
 
 ```bash
-codex plugin marketplace add EcossAIah/tests-guard
+codex plugin marketplace add Pranalex/tests-guard
 codex plugin add tests-guard@tests-guard
 ```
 
@@ -117,7 +117,7 @@ chmod 600 ~/.config/tests-guard/.env
 
 Then trust the plugin's hooks in Codex (`/hooks`). Codex skips hooks you haven't trusted.
 
-If you use [decision-guard](https://github.com/EcossAIah/decision-guard), its key file (`~/.config/decision-guard/.env`) works too.
+If you use [decision-guard](https://github.com/Pranalex/decision-guard), its key file (`~/.config/decision-guard/.env`) works too.
 
 A missing Python or key shows a warning when a session starts.
 
