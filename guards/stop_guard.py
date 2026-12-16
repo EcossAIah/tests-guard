@@ -41,11 +41,14 @@ def _real_user(e):
     c = msg.get("content")
     if isinstance(c, list):
         c = " ".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
-    return isinstance(c, str) and bool(c.strip()) and not c.startswith(("<local-command", "<command-"))
+    # a background job's notification is not the user: its results belong to the turn that started the job
+    return isinstance(c, str) and bool(c.strip()) and not c.lstrip().startswith(("<local-command", "<command-",
+                                                                                  "<task-notification"))
 
 
 def commands_this_turn(transcript_path):
-    """Commands and subagent prompts the agent ran since the user's last message."""
+    """Every tool the agent used since the user's last message: commands and subagent prompts in full, other tools
+    (reading a job's output, a log file) by name and target, so a turn that only read results is still checked."""
     cmds = []
     try:
         for e in entries(transcript_path):
@@ -57,9 +60,9 @@ def commands_this_turn(transcript_path):
             for b in (e.get("message") or {}).get("content") or []:
                 if isinstance(b, dict) and b.get("type") == "tool_use":
                     i = b.get("input") or {}
-                    c = i.get("command") or i.get("prompt") or (i.get("script") or "")[:200]
-                    if c:
-                        cmds.append(f'{b.get("name")}: {c}')
+                    c = (i.get("command") or i.get("prompt") or (i.get("script") or "")[:200]
+                         or i.get("file_path") or i.get("path") or i.get("task_id") or i.get("bash_id") or "")
+                    cmds.append(f'{b.get("name")}: {c}'.rstrip(": "))
     except OSError:
         return []
     return cmds
@@ -85,7 +88,7 @@ def decide(data):
         return None
     tp = data.get("transcript_path") or ""
     cmds = commands_this_turn(tp)
-    if not cmds and os.path.isfile(tp):  # nothing ran this turn, so no fresh results to check: skip the paid call
+    if not cmds and os.path.isfile(tp):  # no tool used this turn, so no fresh results to check: skip the paid call
         return None  # (an unreadable transcript still gets checked)
     hit, p = reports_results(message, cmds)
     ok = hit and covered(data, message)

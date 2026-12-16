@@ -20,14 +20,16 @@ AGENT_REF = re.compile(r"^\s*(?://|#)?\s*Test card:\s*`?([^`\n]+?)`?\s*$", re.M 
 
 def card_ref(tool, tool_input, cwd):
     if tool == "Bash":
-        m = BASH_REF.search(tool_input.get("command", ""))
+        found = BASH_REF.finditer(tool_input.get("command", ""))
     else:  # subagent prompt or workflow script
         from spot import action_body
-        m = AGENT_REF.search(action_body(tool_input))
-    if not m:
-        return None
-    p = os.path.expanduser(m.group(1).strip("'\""))
-    return os.path.normpath(os.path.join(cwd, p))
+        found = AGENT_REF.finditer(action_body(tool_input))
+    # Only a .md path names a card: text that merely mentions the prefix (a note about it, say) does not.
+    for m in found:
+        p = os.path.expanduser(m.group(1).strip("'\""))
+        if p.lower().endswith(".md"):
+            return os.path.normpath(os.path.join(cwd, p))
+    return None
 
 
 def _git_root(path):
@@ -68,11 +70,20 @@ def _repo_id(path):
     if not line.startswith("gitdir:"):
         return None
     gitdir = os.path.join(root, line[len("gitdir:"):].strip())
+    # Trust the pointer only if git's own records agree: the repo lists this worktree and points back to its .git file.
+    # Otherwise any folder could claim to be part of an approved card's repo by writing a one-line .git file.
     try:
+        with open(os.path.join(gitdir, "gitdir")) as f:
+            back = os.path.join(gitdir, f.read().strip())
         with open(os.path.join(gitdir, "commondir")) as f:
-            return os.path.realpath(os.path.join(gitdir, f.read().strip()))
+            common = os.path.realpath(os.path.join(gitdir, f.read().strip()))
     except OSError:
-        return os.path.realpath(gitdir)
+        return None
+    if os.path.realpath(back) != os.path.realpath(g) or os.path.dirname(os.path.realpath(gitdir)) != os.path.join(common, "worktrees"):
+        return None
+    if not os.path.isfile(os.path.join(common, "HEAD")):
+        return None
+    return common
 
 
 def same_project(path, cwd):

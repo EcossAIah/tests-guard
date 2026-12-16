@@ -50,6 +50,23 @@ class StopTest(unittest.TestCase):
         self.assertIsNone(out)
         rr.assert_not_called()
 
+    def test_turn_that_only_read_results_is_checked(self):
+        # the run started earlier; this turn only read its output, then reported the numbers
+        with open(self.transcript, "a") as f:
+            f.write(line(type="user", message={"role": "user", "content": "how did it go?"}))
+            f.write(line(type="assistant", message={"role": "assistant", "content": [
+                {"type": "tool_use", "name": "Read", "input": {"file_path": "/tmp/bench.log"}}]}))
+        _, rr = self.decide(self.data())
+        self.assertEqual(rr.call_args[0][1], ["Read: /tmp/bench.log"])
+
+    def test_background_job_notification_is_not_a_new_user_turn(self):
+        # a finished background job re-invokes the agent; its results belong to the turn that started the job
+        with open(self.transcript, "a") as f:
+            f.write(line(type="user", message={"role": "user", "content": "<task-notification>bench done</task-notification>"}))
+        _, rr = self.decide(self.data())
+        rr.assert_called_once()
+        self.assertEqual(rr.call_args[0][1], ["Bash: python3 bench.py"])
+
     def test_watch_only_logs_but_never_blocks(self):
         with mock.patch.object(stop_guard, "WATCH_ONLY", True):
             out, _ = self.decide(self.data())

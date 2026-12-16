@@ -30,6 +30,10 @@ class CardsTest(unittest.TestCase):
 
     def test_no_ref_returns_none(self):
         self.assertIsNone(cards.card_ref("Bash", {"command": "python3 bench.py"}, "/proj"))
+        # a note that only mentions the prefix is not a card (it blocked a notes edit as card ",")
+        self.assertIsNone(cards.card_ref("Bash", {"command": "cat >> NOTES.md <<'E'\nsteps without TESTCARD=, so\nE"}, "/p"))
+        r = cards.card_ref("Bash", {"command": "echo TESTCARD=, && TESTCARD=tests/cards/a.md python3 b.py"}, "/p")
+        self.assertEqual(r, "/p/tests/cards/a.md")
 
     def test_card_dir_git_and_fallback(self):
         repo = os.path.join(self.tmp.name, "repo")
@@ -97,6 +101,13 @@ class CardsTest(unittest.TestCase):
             self.assertTrue(cards.same_project(card, main))  # card in a worktree, command in the main checkout
             self.assertTrue(cards.same_project(os.path.join(main, "tests", "cards", "a.md"), wt))
             self.assertFalse(cards.same_project(card, other))  # a different repo
+            # a folder that only claims to be a worktree (a hand-written .git file) is not part of the repo
+            fake = os.path.join(t, "fake")
+            os.makedirs(fake)
+            with open(os.path.join(fake, ".git"), "w") as f:
+                f.write(f"gitdir: {main}/.git/worktrees/wt\n")
+            self.assertIsNone(cards._repo_id(fake))
+            self.assertFalse(cards.same_project(os.path.join(main, "tests", "cards", "a.md"), fake))
 
     def test_missing_sections(self):
         self.assertEqual(cards.missing_sections(FULL), [])

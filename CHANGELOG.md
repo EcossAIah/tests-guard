@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 0.2.1 (2026-12-16)
+
+- Fix (security review): a folder could pass as a worktree of an approved card's repo by holding a hand-written one-line `.git` file. Worktrees now count only when git's own records agree (the repo lists the worktree and points back to it).
+- Fix (security review): the end-of-turn check skipped turns that only read results (a log file, a background job's output) or that came from a finished background job's notification. It now skips only turns with no tool use at all, and a job's notification no longer starts a new turn.
+- Fix: a command whose text only mentions the card prefix (say, a note about it) was read as naming a card and blocked. Only a `.md` path now counts as a named card.
+
 ## 0.2.0 (2026-12-16)
 
 - Approvals last one session (and its subagents). Before, an approved card stayed approved forever: any later session could re-run it, any number of times, even after the setup changed. A card approved in an earlier session needs only a new yes, with no revise loop.
